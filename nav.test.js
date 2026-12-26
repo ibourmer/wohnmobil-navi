@@ -48,6 +48,9 @@ test('Zwischenpunkt liegt auf der Abweichung', async () => {
   assert.equal(Nav.deviations(ours, ours).length, 0);
   const p = await Nav.planPins(ours, async pts => pts.length ? ours : direct);
   assert.ok(p.points.length >= 1 && p.points[0][0] > 52.005); assert.equal(p.open, 0);
+  assert.equal((await Nav.planPins(ours, async () => ours)).points.length, 0); // Pkw fährt ohnehin gleich
+  assert.equal((await Nav.planPins(ours, async () => direct, async () => direct)).points.length, 0); // Pkw-Strecke für Womo frei
+  assert.ok((await Nav.planPins(ours, async pts => pts.length ? ours : direct, async () => null)).points.length > 0); // gesperrt
   const l = new URL(Nav.googleLink(null, [52, 10.02], p.points));
   assert.equal(new URL(Nav.appleLink(null, [52, 10.02], [[1, 2], [3, 4]])).searchParams.getAll('waypoint').join('|'), '1.000000,2.000000|3.000000,4.000000');
   assert.equal(l.searchParams.get('destination'), '52.000000,10.020000'); assert.equal(l.searchParams.has('origin'), false);

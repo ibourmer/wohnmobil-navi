@@ -185,28 +185,29 @@
     return g;
   }
 
-  // Setzt Zwischenpunkte dort, wo eine normale Pkw-Route von unserer abweicht.
+  // Setzt Zwischenpunkte nur dort, wo eine normale Pkw-Route von unserer abweicht.
   // carRoute(punkte) liefert die Pkw-Route über diese Punkte.
-  async function planPins(route, carRoute) {
-    const pins = [], add = p => { pins.push(p); pins.sort((a, b) => a - b); };
-    const points = () => pins.map(p => pointAt(route, p));
-    for (let round = 0; round < 4 && pins.length < MAX_PINS; round++) {
-      const devs = deviations(route, await carRoute(points())).sort((a, b) => b[1] - b[0] - a[1] + a[0]);
+  // womoRoute(punkte), falls angegeben: dasselbe mit Fahrzeugmaßen, null wenn unmöglich. Kann das Womo
+  // die übliche Pkw-Strecke unverändert fahren, gibt es keine Beschränkung und keine Punkte.
+  async function planPins(route, carRoute, womoRoute) {
+    const pins = [], points = () => pins.map(p => pointAt(route, p));
+    let car = await carRoute([]), devs = deviations(route, car);
+    if (devs.length && womoRoute) {
+      const check = deviations(car, route).sort((a, b) => b[1] - b[0] - a[1] + a[0]).slice(0, MAX_PINS).map(d => pickPin(car, d)).sort((a, b) => a - b);
+      const womo = await womoRoute(check.map(p => pointAt(car, p)));
+      if (womo && !deviations(car, womo).length) return { points: [], open: 0 };
+    }
+    for (let round = 0; round < 5 && devs.length && pins.length < MAX_PINS; round++) {
       const before = pins.length;
-      for (const [from, to] of devs) {
+      for (const [from, to] of devs.sort((a, b) => b[1] - b[0] - a[1] + a[0])) {
         const g = largestGap(from, to, pins);
-        if (pins.length < MAX_PINS && g[1] - g[0] >= 100) add(pickPin(route, g));
+        if (pins.length < MAX_PINS && g[1] - g[0] >= 100) { pins.push(pickPin(route, g)); pins.sort((a, b) => a - b); }
       }
       if (pins.length === before) break;
+      car = await carRoute(points()); devs = deviations(route, car);
     }
-    // Restliche Punkte gleichmäßig verteilen, damit Google auch bei Stau wenig Spielraum hat
-    while (pins.length < MAX_PINS) {
-      const g = largestGap(0, route.length, pins);
-      if (g[1] - g[0] < 3000) break;
-      add(pickPin(route, g));
-    }
-    const car = await carRoute(points()), sum = r => r.reduce((s, [a, b]) => s + b - a, 0);
-    return { points: points(), open: Math.max(sum(deviations(route, car)), sum(deviations(car, route))) };
+    const sum = r => r.reduce((s, [a, b]) => s + b - a, 0);
+    return { points: points(), open: Math.max(sum(devs), sum(deviations(car, route))) };
   }
 
   // from = null: Start am aktuellen Standort
