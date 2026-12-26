@@ -70,7 +70,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
     <label for="from">Start</label>
     <div class="field"><input id="from" placeholder="Mein Standort" autocomplete="off"><button type="button" aria-label="Start löschen">✕</button></div>
     <label for="to">Ziel</label>
-    <div class="field"><input id="to" placeholder="Adresse, Ort oder Stellplatz" autocomplete="off"><button type="button" aria-label="Ziel löschen">✕</button></div>
+    <div class="field"><input id="to" placeholder="Straße Nr., Ort oder Stellplatz" autocomplete="off"><button type="button" aria-label="Ziel löschen">✕</button></div>
     <ul id="hits"></ul>
     <button id="calc" class="main" type="button" style="width:100%">Route berechnen</button>
     <div id="result" hidden>
@@ -165,15 +165,28 @@ for (const f of ['from', 'to']) $(f).oninput = () => {
   if (q.length < 3) return;
   timer = setTimeout(async () => {
     try {
-      const r = await fetch(GEOCODER + '?lang=de&limit=5&q=' + encodeURIComponent(q));
-      if (!r.ok) throw 0;
-      const j = await r.json();
+      const found = await search(q);
       if (no !== searchNo) return;
-      message(j.features.length ? '' : 'Nichts gefunden. Bitte anders schreiben.');
-      $('hits').replaceChildren(...j.features.map(x => hit(f, x)));
-    } catch { if (no === searchNo) message('Die Adresssuche ist gerade nicht erreichbar.'); }
+      message('');
+      $('hits').replaceChildren(...found.map(x => hit(f, x)));
+    } catch (e) { if (no === searchNo) message(e.message); }
   }, 400);
 };
+async function search(q) {
+  let j;
+  try {
+    const r = await fetch(GEOCODER + '?lang=de&limit=5&q=' + encodeURIComponent(q));
+    if (!r.ok) throw 0;
+    j = await r.json();
+  } catch { throw new Error('Die Adresssuche ist gerade nicht erreichbar.'); }
+  if (!j.features.length) throw new Error(`„${q}“ wurde nicht gefunden. Bitte anders schreiben.`);
+  return j.features;
+}
+// Text ohne angetippten Treffer: den obersten nehmen, er steht danach sichtbar im Feld
+async function takeFirst(f) {
+  const q = $(f).value.trim();
+  if (q && !places[f]) hit(f, (await search(q))[0]).firstChild.click();
+}
 function hit(f, x) {
   const p = x.properties, street = [p.street, p.housenumber].filter(Boolean).join(' ');
   const title = p.name || street || p.city, sub = [p.name && street, [p.postcode, p.city].filter(Boolean).join(' '), p.country].filter(Boolean).join(', ');
@@ -181,7 +194,7 @@ function hit(f, x) {
   b.type = 'button'; b.textContent = title; s.textContent = sub; b.append(s); li.append(b);
   b.onclick = () => {
     places[f] = [x.geometry.coordinates[1], x.geometry.coordinates[0]];
-    $(f).value = sub ? title + ', ' + sub : title; $('hits').replaceChildren();
+    $(f).value = sub ? title + ', ' + sub : title; $('hits').replaceChildren(); message('');
   };
   return li;
 }
@@ -219,10 +232,11 @@ async function checkStart([lat, lon]) {
 }
 
 $('calc').onclick = async () => {
-  if (!places.to) return message('Bitte ein Ziel aus der Trefferliste auswählen.');
-  if ($('from').value.trim() && !places.from) return message('Bitte den Start aus der Trefferliste auswählen.');
+  if (!$('to').value.trim()) return message('Bitte ein Ziel eingeben.');
   $('calc').disabled = true; clearRoute(); message('');
+  clearTimeout(timer); searchNo++; // laufende Vorschlagssuche verwerfen
   try {
+    await takeFirst('from'); await takeFirst('to');
     const from = places.from || await locate(), to = places.to;
     const found = await fetchRoutes(from, to, 2);
     routes = found; origin = from; target = to; choose(found[0]);
