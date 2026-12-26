@@ -27,3 +27,8 @@ test('Zu enge Startstraße wird gemeldet', () => {
   assert.deepEqual(Nav.startLimits(l, V), ['Höhe 3 m', 'Gewicht 3,5 t']);
   assert.deepEqual(Nav.startLimits([{ edges: null }], V), []);
 });
+test('Hauptstraßen nach Länge', () => {
+  const m = (n, length) => ({ street_names: n && [n], length, begin_shape_index: 0 });
+  const r = Nav.buildRoute({ legs: [{ shape: '_izlhA~rlgdF', maneuvers: [m('B 6', 5), m('A 7', 40), m(null, 90), m('B 6', 9), m('Weg', 1)] }], summary: { time: 1 } });
+  assert.deepEqual(r.via, ['A 7', 'B 6']);
+});

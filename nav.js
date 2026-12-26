@@ -51,11 +51,18 @@
     return [...found];
   }
 
+  // Die zwei Straßen mit dem größten Anteil, um Routen unterscheiden zu können
+  function mainRoads(maneuvers) {
+    const km = {};
+    for (const m of maneuvers) { const n = m.street_names?.[0]; if (n) km[n] = (km[n] || 0) + m.length; }
+    return Object.keys(km).sort((a, b) => km[b] - km[a]).slice(0, 2);
+  }
+
   function buildRoute(trip) {
     const leg = trip.legs[0], shape = decode(leg.shape), cum = [0];
     for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
     return {
-      shape, cum, length: cum[cum.length - 1], time: trip.summary.time,
+      shape, cum, length: cum[cum.length - 1], time: trip.summary.time, via: mainRoads(leg.maneuvers),
       steps: leg.maneuvers.map(m => ({
         type: m.type, text: m.instruction, at: cum[m.begin_shape_index], time: m.time,
         alert: m.verbal_transition_alert_instruction || m.instruction,
