@@ -1,0 +1,29 @@
+// Aufruf: node --test
+const test = require('node:test'), assert = require('node:assert'), Nav = require('./nav.js');
+const V = { height: 3.3, width: 2.3, weight: 4.2, length: 7.5 };
+// 1 km nach Osten, 1 km nach Norden
+const shape = [[52, 10], [52, 10.0146], [52.009, 10.0146]], cum = [0, 1000, 2000];
+const step = (at, time) => ({ at, time });
+const route = { shape, cum, length: 2000, steps: [step(0, 60), step(1000, 90), step(2000, 0)] };
+
+test('Anfrage enthält immer die Fahrzeugmaße', () => {
+  const r = Nav.routeRequest([52, 10], [53, 11], V, 90), t = r.costing_options.truck;
+  assert.equal(r.costing, 'truck');
+  assert.deepEqual([t.height, t.width, t.weight, t.length], [3.3, 2.3, 4.2, 7.5]);
+});
+test('Polyline mit 6 Stellen', () => assert.deepEqual(Nav.decode('_izlhA~rlgdF')[0], [38.5, -120.2]));
+test('Fortschritt vor und nach dem Abbiegen', () => {
+  const a = Nav.progress(route, [52.0001, 10.0073], 0);
+  assert.equal(a.next, 1); assert.ok(Math.abs(a.toNext - 500) < 5); assert.ok(Math.abs(a.time - 120) < 2);
+  assert.equal(Nav.progress(route, [52.0045, 10.0146], 900).next, 2);
+});
+test('Abweichung wird erkannt', () => assert.ok(Nav.progress(route, [51.995, 10.0073], 0).off > 500));
+test('Anzeige', () => {
+  assert.equal(Nav.fmtDist(1540), '1,5 km'); assert.equal(Nav.fmtTime(3900), '1 h 05 min');
+});
+test('Zu enge Startstraße wird gemeldet', () => {
+  const r = (type, value) => ({ type, value, truck: true });
+  const l = [{ edges: [{ access_restrictions: [r('max_height', 3), r('max_width', 2.5), r('max_weight', 3.5)] }] }];
+  assert.deepEqual(Nav.startLimits(l, V), ['Höhe 3 m', 'Gewicht 3,5 t']);
+  assert.deepEqual(Nav.startLimits([{ edges: null }], V), []);
+});

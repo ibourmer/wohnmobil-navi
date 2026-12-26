@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wohnmobil-Navi</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+:root{--blue:#0b4ea2;--ink:#14181d;--red:#c8102e}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font:17px/1.4 system-ui,sans-serif;color:var(--ink);overflow:hidden}
+#map{position:fixed;inset:0;z-index:0}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;border:0;border-radius:10px;padding:0 18px;background:#e6e9ed;cursor:pointer;font-weight:600}
+button.main{background:var(--blue);color:#fff}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
+.panel{position:fixed;z-index:2;left:max(10px,env(safe-area-inset-left));right:10px;max-width:440px;background:#fff;border-radius:16px;box-shadow:0 3px 16px #0005;padding:14px}
+#plan{top:calc(10px + env(safe-area-inset-top));max-height:calc(100% - 50px);overflow:auto}
+#banner{top:calc(10px + env(safe-area-inset-top));background:var(--blue);color:#fff}
+#foot{bottom:calc(48px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px}
+#foot div{flex:1}
+label{display:block;font-size:15px;font-weight:600;margin-bottom:10px}
+input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding:0 12px;background:#fff;font-weight:400}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#signs{display:flex;align-items:center;gap:6px;width:100%;padding:4px 0;background:none;margin-bottom:8px;text-align:left}
+#signs b{flex:none;width:50px;height:50px;border:5px solid var(--red);border-radius:50%;display:grid;place-items:center;font-size:12px;letter-spacing:-.3px;background:#fff}
+#signs span{margin-left:auto;color:var(--blue)}
+#hits{list-style:none;margin:0 0 10px;padding:0}
+#hits button{width:100%;text-align:left;background:none;border-bottom:1px solid #d5d9de;border-radius:0;padding:8px 4px;font-weight:400}
+#hits small{display:block;color:#4d5660}
+#msg{margin:10px 0 0;color:#8a0c20;font-weight:600}
+#sum{margin:12px 0;font-size:22px;font-weight:700}
+#dist{font-size:44px;font-weight:700;line-height:1.05}
+#step{font-size:21px;line-height:1.25}
+#warn:not(:empty){margin-top:10px;padding:10px;border-radius:10px;background:var(--red);font-weight:700}
+#left{font-size:22px;font-weight:700}
+#me{width:30px;height:30px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<section id="plan" class="panel">
+  <button id="signs" type="button" aria-label="Fahrzeugmaße ändern"></button>
+  <form id="veh" hidden>
+    <div class="row">
+      <label>Höhe (m)<input id="height" inputmode="decimal"></label>
+      <label>Breite (m)<input id="width" inputmode="decimal"></label>
+    </div>
+    <div class="row">
+      <label>Gewicht (t)<input id="weight" inputmode="decimal"></label>
+      <label>Länge (m)<input id="length" inputmode="decimal" placeholder="z. B. 7,2"></label>
+    </div>
+    <button class="main" style="width:100%">Maße speichern</button>
+  </form>
+  <div id="search">
+    <label>Start<input id="from" placeholder="Mein Standort" autocomplete="off"></label>
+    <label>Ziel<input id="to" placeholder="Adresse, Ort oder Stellplatz" autocomplete="off"></label>
+    <ul id="hits"></ul>
+    <button id="calc" class="main" type="button" style="width:100%">Route berechnen</button>
+    <div id="result" hidden>
+      <div id="sum"></div>
+      <button id="go" class="main" type="button" style="width:100%">Navigation starten</button>
+    </div>
+  </div>
+  <p id="msg" role="alert" hidden></p>
+</section>
+
+<section id="banner" class="panel" hidden><div id="dist"></div><div id="step"></div><div id="warn"></div></section>
+<section id="foot" class="panel" hidden>
+  <div><span id="left"></span><br><span id="eta"></span></div>
+  <button id="follow" type="button" hidden>Zentrieren</button>
+  <button id="stop" type="button">Beenden</button>
+</section>
+
+<script src="leaflet/leaflet.js"></script>
+<script src="nav.js"></script>
+<script>
+{
+const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/';
+const $ = id => document.getElementById(id);
+const num = v => String(v).replace('.', ',');
+const LIMITS = { height: [1.5, 4.5], width: [1.5, 3], weight: [1, 40], length: [3, 20] };
+
+// ---------- Fahrzeug ----------
+let vehicle = { height: 3.3, width: 2.3, weight: 4.2, length: null };
+try { Object.assign(vehicle, JSON.parse(localStorage.getItem('vehicle'))); } catch {}
+
+function showVehicle(edit) {
+  $('signs').replaceChildren(...[['height', 'm'], ['width', 'm'], ['weight', 't'], ['length', 'm']].map(([k, u]) => {
+    const b = document.createElement('b');
+    b.textContent = vehicle[k] ? num(vehicle[k]) + u : '?';
+    return b;
+  }), Object.assign(document.createElement('span'), { textContent: 'Ändern' }));
+  for (const k in LIMITS) $(k).value = vehicle[k] ? num(vehicle[k]) : '';
+  $('veh').hidden = !edit; $('search').hidden = edit;
+}
+$('signs').onclick = () => { showVehicle($('veh').hidden || !vehicle.length); };
+$('veh').onsubmit = e => {
+  e.preventDefault();
+  const v = {};
+  for (const k in LIMITS) {
+    v[k] = Number($(k).value.replace(',', '.'));
+    if (!(v[k] >= LIMITS[k][0] && v[k] <= LIMITS[k][1])) {
+      $(k).focus();
+      return message(`Bitte einen Wert zwischen ${num(LIMITS[k][0])} und ${num(LIMITS[k][1])} eintragen.`);
+    }
+  }
+  vehicle = v; message('');
+  try { localStorage.setItem('vehicle', JSON.stringify(v)); } catch {}
+  clearRoute(); showVehicle(false);
+};
+function message(t) { $('msg').textContent = t; $('msg').hidden = !t; }
+
+// ---------- Karte ----------
+const map = L.map('map', { zoomControl: false }).setView([51.2, 10.2], 6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Routing: Valhalla/FOSSGIS, Suche: Photon' }).addTo(map);
+let line, me, route, target, places = { from: null, to: null };
+function clearRoute() { route = null; line?.remove(); $('result').hidden = true; }
+function drawRoute() { line?.remove(); line = L.polyline(route.shape, { color: '#0b4ea2', weight: 8, opacity: .8 }).addTo(map); }
+
+// ---------- Suche ----------
+let timer, searchNo = 0;
+for (const f of ['from', 'to']) $(f).oninput = () => {
+  places[f] = null; clearRoute(); clearTimeout(timer);
+  const q = $(f).value.trim(), no = ++searchNo;
+  $('hits').replaceChildren();
+  if (q.length < 3) return;
+  timer = setTimeout(async () => {
+    try {
+      const r = await fetch(GEOCODER + '?lang=de&limit=5&q=' + encodeURIComponent(q));
+      if (!r.ok) throw 0;
+      const j = await r.json();
+      if (no !== searchNo) return;
+      message(j.features.length ? '' : 'Nichts gefunden. Bitte anders schreiben.');
+      $('hits').replaceChildren(...j.features.map(x => hit(f, x)));
+    } catch { if (no === searchNo) message('Die Adresssuche ist gerade nicht erreichbar.'); }
+  }, 400);
+};
+function hit(f, x) {
+  const p = x.properties, street = [p.street, p.housenumber].filter(Boolean).join(' ');
+  const title = p.name || street || p.city, sub = [p.name && street, [p.postcode, p.city].filter(Boolean).join(' '), p.country].filter(Boolean).join(', ');
+  const b = document.createElement('button'), s = document.createElement('small'), li = document.createElement('li');
+  b.type = 'button'; b.textContent = title; s.textContent = sub; b.append(s); li.append(b);
+  b.onclick = () => {
+    places[f] = [x.geometry.coordinates[1], x.geometry.coordinates[0]];
+    $(f).value = sub ? title + ', ' + sub : title; $('hits').replaceChildren();
+  };
+  return li;
+}
+
+// ---------- Route ----------
+const locate = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(
+  p => ok([p.coords.latitude, p.coords.longitude]),
+  () => no(new Error('Kein Standort. Bitte Ortung erlauben oder einen Start eingeben.')), { enableHighAccuracy: true, timeout: 15000 }));
+
+async function fetchRoute(from, to, heading) {
+  let r, j;
+  try {
+    r = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify(Nav.routeRequest(from, to, vehicle, heading))));
+    j = await r.json();
+  } catch { throw new Error('Der Routendienst ist nicht erreichbar. Bitte Internetverbindung prüfen.'); }
+  // Bewusst kein Ausweichen auf eine Pkw-Route: die würde die Maße ignorieren.
+  if (!r.ok) throw new Error(j.error_code === 442 || j.error_code === 171
+    ? 'Für diese Fahrzeugmaße gibt es keine passende Route.' : 'Der Routendienst meldet einen Fehler: ' + (j.error || r.status));
+  const built = Nav.buildRoute(j.trip);
+  built.warning = await checkStart(built.shape[0]);
+  return built;
+}
+async function checkStart([lat, lon]) {
+  try {
+    const r = await fetch(ROUTER + 'locate?json=' + encodeURIComponent(JSON.stringify({ locations: [{ lat, lon }], costing: 'truck', verbose: true })));
+    if (!r.ok) throw 0;
+    const l = Nav.startLimits(await r.json(), vehicle);
+    return l.length ? `Achtung! Die Straße am Start ist beschränkt: ${l.join(', ')}. Bitte Schilder beachten.` : '';
+  } catch { return 'Die Straße am Start konnte nicht auf Beschränkungen geprüft werden. Bitte Schilder beachten.'; }
+}
+
+$('calc').onclick = async () => {
+  if (!places.to) return message('Bitte ein Ziel aus der Trefferliste auswählen.');
+  if ($('from').value.trim() && !places.from) return message('Bitte den Start aus der Trefferliste auswählen.');
+  $('calc').disabled = true; clearRoute(); message('');
+  try {
+    const from = places.from || await locate(), to = places.to;
+    route = await fetchRoute(from, to); target = to;
+    drawRoute(); map.fitBounds(line.getBounds(), { paddingTopLeft: [20, 330], paddingBottomRight: [20, 40] });
+    $('sum').textContent = `${Nav.fmtDist(route.length)}, ${Nav.fmtTime(route.time)}`;
+    $('result').hidden = false;
+    const gaps = [['Start', Nav.dist(from, route.shape[0])], ['Ziel', Nav.dist(to, route.shape.at(-1))]].filter(g => g[1] > 150);
+    const notes = route.warning ? [route.warning] : [];
+    if (gaps.length) notes.push(gaps.map(([n, d]) => `Die Route endet ${Nav.fmtDist(d)} vom ${n} entfernt.`.replace('endet', n === 'Start' ? 'beginnt' : 'endet')).join(' ')
+      + ' Die Straßen dort sind vermutlich für euer Wohnmobil gesperrt.');
+    message(notes.join(' '));
+  } catch (e) { message(e.message); }
+  $('calc').disabled = false;
+};
+
+// ---------- Navigation ----------
+let watch, lock, along, offCount, spoken, following, lastTry, busy, session = 0;
+function speak(t) {
+  speechSynthesis?.cancel();
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; speechSynthesis?.speak(u);
+}
+async function keepAwake() { try { lock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (watch != null && !document.hidden) keepAwake(); });
+
+$('go').onclick = () => {
+  session++; along = 0; offCount = 0; spoken = {}; following = true; lastTry = 0; busy = false;
+  $('plan').hidden = true; $('banner').hidden = $('foot').hidden = false; $('follow').hidden = true;
+  $('dist').textContent = ''; $('step').textContent = 'Warte auf GPS';
+  $('left').textContent = $('eta').textContent = '';
+  speak('Navigation gestartet. ' + route.warning); $('warn').textContent = route.warning; keepAwake();
+  watch = navigator.geolocation.watchPosition(onPosition, () => { $('dist').textContent = ''; $('step').textContent = 'Kein GPS-Signal'; },
+    { enableHighAccuracy: true, maximumAge: 1000 });
+};
+$('stop').onclick = stop;
+function stop() {
+  session++; navigator.geolocation.clearWatch(watch); watch = null; lock?.release(); lock = null;
+  me?.remove(); me = null; speechSynthesis?.cancel(); clearRoute();
+  $('banner').hidden = $('foot').hidden = true; $('plan').hidden = false;
+}
+map.on('dragstart', () => { if (watch != null) { following = false; $('follow').hidden = false; } });
+$('follow').onclick = () => { following = true; $('follow').hidden = true; if (me) map.setView(me.getLatLng(), 16); };
+
+function onPosition({ coords: c }) {
+  if (watch == null) return;
+  const p = [c.latitude, c.longitude], speed = c.speed || 0, moving = speed > 2 && c.heading != null && !isNaN(c.heading);
+  if (!me) me = L.marker(p, { icon: L.divIcon({ className: '', iconSize: [30, 30],
+    html: '<svg id="me" viewBox="0 0 30 30"><path d="M15 2 26 27 15 21 4 27Z" fill="#c8102e" stroke="#fff" stroke-width="2.5"/></svg>' }) }).addTo(map);
+  me.setLatLng(p);
+  if (moving) $('me').style.transform = `rotate(${c.heading}deg)`;
+  if (following) map.setView(p, speed > 22 ? 14 : 16, { animate: false });
+
+  const s = Nav.progress(route, p, along);
+  // Neu berechnen erst nach drei klaren Abweichungen, damit GPS-Sprünge nicht stören
+  if (s.off > Math.max(50, c.accuracy * 1.5)) {
+    $('dist').textContent = ''; $('step').textContent = 'Ihr seid nicht auf der Route';
+    if (++offCount >= 3) reroute(p, moving ? c.heading : null);
+    return;
+  }
+  offCount = 0; along = s.along;
+  if (along > 3000) $('warn').textContent = ''; // Startstraße liegt hinter uns
+  const step = route.steps[s.next], isEnd = s.next === route.steps.length - 1;
+  if (s.left < 30) { speak('Ziel erreicht.'); stop(); return message('Ziel erreicht.'); }
+  $('dist').textContent = Nav.fmtDist(s.toNext); $('step').textContent = isEnd ? 'Dem Straßenverlauf bis zum Ziel folgen' : step.text;
+  $('left').textContent = `${Nav.fmtDist(s.left)}, ${Nav.fmtTime(s.time)}`;
+  $('eta').textContent = 'Ankunft ' + new Date(Date.now() + s.time * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+  // Zwei Ansagen je Manöver: etwa 40 und 10 Sekunden vorher
+  const near = Math.max(50, speed * 10), far = Math.max(300, speed * 40);
+  if (isEnd) return; // „Ziel erreicht“ kommt oben
+  if (s.toNext < near) { if (spoken[s.next] !== 2) { spoken[s.next] = 2; speak(step.say); } }
+  else if (s.toNext < far && !spoken[s.next]) {
+    spoken[s.next] = 1;
+    speak(`In ${Nav.fmtDist(s.toNext).replace(' km', ' Kilometern').replace(' m', ' Metern')}: ${step.alert}`);
+  }
+}
+
+async function reroute(p, heading) {
+  if (busy || Date.now() - lastTry < 10000) return;
+  busy = true; lastTry = Date.now();
+  const mine = session;
+  $('dist').textContent = ''; $('step').textContent = 'Route wird neu berechnet';
+  try {
+    const r = await fetchRoute(p, target, heading);
+    if (mine !== session) return;
+    route = r; along = 0; offCount = 0; spoken = {}; drawRoute(); $('warn').textContent = r.warning; speak('Die Route wurde neu berechnet. ' + r.warning);
+  } catch (e) { if (mine === session) $('step').textContent = e.message; }
+  finally { if (mine === session) busy = false; }
+}
+
+showVehicle(!vehicle.length);
+if (!vehicle.length) message('Bitte einmalig die Länge eures Wohnmobils eintragen.');
+}
+</script>
+</body>
+</html>
