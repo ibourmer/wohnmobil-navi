@@ -32,3 +32,13 @@ test('Hauptstraßen nach Länge', () => {
   const r = Nav.buildRoute({ legs: [{ shape: '_izlhA~rlgdF', maneuvers: [m('B 6', 5), m('A 7', 40), m(null, 90), m('B 6', 9), m('Weg', 1)] }], summary: { time: 1 } });
   assert.deepEqual(r.via, ['A 7', 'B 6']);
 });
+test('PKW-Anfrage ohne Fahrzeugmaße', () => {
+  const r = Nav.routeRequest([52, 10], [53, 11], null);
+  assert.equal(r.costing, 'auto'); assert.equal(r.costing_options, undefined);
+});
+test('3,5-t-Beschränkungen erkennen', () => {
+  const s = t => Nav.limitOf(t)?.sign;
+  assert.deepEqual([s({ maxweight: '3.5' }), s({ 'maxweightrating:hgv': '3.5' }), s({ maxweight: '2.8 t' }), s({ hgv: 'no' }), s({ hgv: 'destination' }), s({ 'hgv:conditional': 'no @ (weight>3.5)' })],
+    ['3,5t', '3,5t', '2,8t', 'Lkw', 'Lkw', 'Lkw']);
+  assert.deepEqual([s({ maxweight: '7.5' }), s({ hgv: 'yes' }), s({})], [undefined, undefined, undefined]);
+});

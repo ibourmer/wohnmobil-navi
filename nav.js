@@ -32,8 +32,8 @@
     if (heading != null) { start.heading = Math.round(heading) % 360; start.heading_tolerance = 60; }
     return {
       locations: [start, { lat: to[0], lon: to[1] }],
-      costing: 'truck',
-      costing_options: { truck: vehicleOptions(vehicle) },
+      // Ohne Fahrzeugmaße: normale Pkw-Route
+      ...(vehicle ? { costing: 'truck', costing_options: { truck: vehicleOptions(vehicle) } } : { costing: 'auto' }),
       units: 'kilometers', language: 'de-DE',
     };
   }
@@ -49,6 +49,27 @@
       if (o && r.truck && r.value < o[1]) found.add(`${o[0]} ${String(+r.value.toFixed(2)).replace('.', ',')} ${o[2]}`);
     }
     return [...found];
+  }
+
+  // Overpass-Abfrage: Straßen mit Gewichtsgrenze bis 3,5 t oder Verbot für Lkw (Zeichen 253, gilt für Kfz über 3,5 t)
+  function limitsQuery(s, w, n, e) {
+    const road = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road)(_link)?$"]';
+    return `[out:json][timeout:20][bbox:${[s, w, n, e].map(x => x.toFixed(4))}];(` +
+      `way${road}["hgv"~"^(no|destination|delivery)$"];` +
+      `way${road}["hgv:conditional"~"no.*3[.]5"];` +
+      `way${road}[~"^max(weight|weightrating|gcweight)(:hgv)?$"~"^([0-2]([.][0-9]+)?|3([.][0-5]+)?)( ?t)?$"];` +
+      `);out tags geom qt;`;
+  }
+  // Beschreibt die Beschränkung einer Straße; null, wenn keine zutrifft
+  function limitOf(tags) {
+    for (const k of ['maxweight', 'maxweightrating', 'maxgcweight', 'maxweight:hgv', 'maxweightrating:hgv']) {
+      const t = parseFloat(tags[k]);
+      if (t <= 3.5) return { sign: String(t).replace('.', ',') + 't', text: `Nur bis ${String(t).replace('.', ',')} t` };
+    }
+    if (tags.hgv === 'no') return { sign: 'Lkw', text: 'Lkw-Verbot: gilt für Fahrzeuge über 3,5 t' };
+    if (/^(destination|delivery)$/.test(tags.hgv || '')) return { sign: 'Lkw', text: 'Lkw-Verbot, Anlieger frei: gilt für Fahrzeuge über 3,5 t' };
+    if (/no.*3\.5/.test(tags['hgv:conditional'] || '')) return { sign: 'Lkw', text: 'Lkw-Verbot über 3,5 t mit Zusatzbedingung' };
+    return null;
   }
 
   // Die zwei Straßen mit dem größten Anteil, um Routen unterscheiden zu können
@@ -108,6 +129,6 @@
     return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
   }
 
-  const api = { dist, decode, routeRequest, startLimits, buildRoute, progress, fmtDist, fmtTime };
+  const api = { dist, decode, routeRequest, startLimits, limitsQuery, limitOf, buildRoute, progress, fmtDist, fmtTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Nav = api;
 })(this);

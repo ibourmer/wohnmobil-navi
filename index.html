@@ -31,6 +31,12 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 #signs{display:flex;align-items:center;gap:6px;width:100%;padding:4px 0;background:none;margin-bottom:8px;text-align:left}
 #signs b{flex:none;width:50px;height:50px;border:5px solid var(--red);border-radius:50%;display:grid;place-items:center;font-size:12px;letter-spacing:-.3px;background:#fff}
 #signs span{margin-left:auto;color:var(--blue)}
+#mode{display:flex;margin-bottom:8px;padding:3px;border-radius:12px;background:#e6e9ed}
+#mode button{flex:1;min-height:44px;background:none}
+#mode button[aria-pressed=true]{background:var(--blue);color:#fff}
+#legend{position:fixed;z-index:1;left:10px;bottom:calc(48px + env(safe-area-inset-bottom));padding:5px 10px;border-radius:8px;background:#fff;font-size:14px;box-shadow:0 1px 5px #0004}
+#legend::before{content:'';display:inline-block;width:22px;height:5px;margin-right:7px;vertical-align:middle;background:var(--red)}
+.sign{display:grid;place-items:center;border:4px solid var(--red);border-radius:50%;background:#fff;color:#14181d;font:700 11px/1 system-ui,sans-serif}
 #hits{list-style:none;margin:0 0 10px;padding:0}
 #hits button{width:100%;text-align:left;background:none;border-bottom:1px solid #d5d9de;border-radius:0;padding:8px 4px;font-weight:400}
 #hits small{display:block;color:#4d5660}
@@ -54,6 +60,9 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 <div id="map"></div>
 
 <section id="plan" class="panel">
+  <div id="mode" role="group" aria-label="Fahrzeug">
+    <button type="button" data-car="" aria-pressed="true">Womo</button><button type="button" data-car="1" aria-pressed="false">PKW</button>
+  </div>
   <button id="signs" type="button" aria-label="Fahrzeugmaße ändern"></button>
   <form id="veh" hidden>
     <div class="row">
@@ -81,6 +90,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
   <p id="msg" role="alert" hidden></p>
 </section>
 
+<div id="legend"></div>
 <section id="banner" class="panel" hidden><div id="dist"></div><div id="step"></div><div id="warn"></div></section>
 <section id="foot" class="panel" hidden>
   <div><span id="left"></span><br><span id="eta"></span></div>
@@ -89,10 +99,10 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 </section>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="nav.js?v=2"></script>
+<script src="nav.js?v=3"></script>
 <script>
 {
-const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/';
+const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/', OVERPASS = 'https://overpass-api.de/api/interpreter';
 const $ = id => document.getElementById(id);
 const num = v => String(v).replace('.', ',');
 const LIMITS = { height: [1.5, 4.5], width: [1.5, 3], weight: [1, 40], length: [3, 20] };
@@ -101,7 +111,16 @@ const LIMITS = { height: [1.5, 4.5], width: [1.5, 3], weight: [1, 40], length: [
 let vehicle = { height: 3.3, width: 2.3, weight: 4.2, length: null };
 try { Object.assign(vehicle, JSON.parse(localStorage.getItem('vehicle'))); } catch {}
 
+// Bewusst nicht gespeichert: Nach jedem Öffnen gilt wieder das Womo mit seinen Maßen
+let car = false;
+for (const b of document.querySelectorAll('#mode button')) b.onclick = () => {
+  car = !!b.dataset.car;
+  for (const x of document.querySelectorAll('#mode button')) x.setAttribute('aria-pressed', x === b);
+  message(''); clearRoute(); showVehicle(!car && !vehicle.length); loadLimits();
+};
+
 function showVehicle(edit) {
+  $('signs').hidden = car;
   $('signs').replaceChildren(...[['height', 'm'], ['width', 'm'], ['weight', 't'], ['length', 'm']].map(([k, u]) => {
     const b = document.createElement('b');
     b.textContent = vehicle[k] ? num(vehicle[k]) + u : '?';
@@ -130,7 +149,7 @@ function message(t) { $('msg').textContent = t; $('msg').hidden = !t; }
 // ---------- Karte ----------
 const map = L.map('map', { zoomControl: false }).setView([51.2, 10.2], 6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Routing: Valhalla/FOSSGIS, Suche: Photon' }).addTo(map);
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Routing: Valhalla/FOSSGIS, Suche: Photon, Beschränkungen: Overpass' }).addTo(map);
 let lines = [], me, routes = [], route, origin, target, places = { from: null, to: null };
 function clearRoute() { route = null; routes = []; drawRoutes(); $('result').hidden = true; $('calc').hidden = false; }
 // Gewählte Route blau und zuoberst, die anderen grau und antippbar
@@ -152,9 +171,59 @@ function choose(r) {
   const notes = r.warning ? [r.warning] : [];
   const gaps = [['beginnt', 'Start', Nav.dist(origin, r.shape[0])], ['endet', 'Ziel', Nav.dist(target, r.shape.at(-1))]].filter(g => g[2] > 150);
   if (gaps.length) notes.push(gaps.map(([v, n, d]) => `Die Route ${v} ${Nav.fmtDist(d)} vom ${n} entfernt.`).join(' ')
-    + ' Die Straßen dort sind vermutlich für euer Wohnmobil gesperrt.');
+    + (car ? '' : ' Die Straßen dort sind vermutlich für euer Wohnmobil gesperrt.'));
   message(notes.join(' '));
 }
+
+// ---------- 3,5-t-Beschränkungen (nur Womo) ----------
+map.createPane('limits').style.zIndex = 450; // über der Route, unter dem eigenen Standort
+const limitLayer = L.layerGroup().addTo(map);
+let limits = [], limitArea = null, limitTimer, limitCall;
+const legend = t => { $('legend').textContent = t; };
+
+function loadLimits() {
+  clearTimeout(limitTimer);
+  $('legend').hidden = car;
+  if (car) return drawLimits();
+  if (map.getZoom() < 12) { limitLayer.clearLayers(); return legend('Für 3,5-t-Beschränkungen hineinzoomen'); }
+  drawLimits();
+  if (limitArea?.contains(map.getBounds())) return legend('Gesperrt über 3,5 t');
+  legend('3,5-t-Beschränkungen werden geladen');
+  limitTimer = setTimeout(fetchLimits, 700);
+}
+async function fetchLimits() {
+  limitCall?.abort(); const call = limitCall = new AbortController(), area = map.getBounds().pad(.5);
+  try {
+    const r = await fetch(OVERPASS + '?data=' + encodeURIComponent(Nav.limitsQuery(area.getSouth(), area.getWest(), area.getNorth(), area.getEast())), { signal: call.signal });
+    if (!r.ok) throw 0;
+    const j = await r.json();
+    if (j.remark) throw 0; // Overpass meldet Abbrüche mit Status 200 und unvollständigen Daten
+    limits = j.elements.map(e => ({ ...Nav.limitOf(e.tags), path: e.geometry.map(g => [g.lat, g.lon]) })).filter(l => l.text);
+    limitArea = area; loadLimits();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    legend('3,5-t-Beschränkungen gerade nicht verfügbar');
+    limitTimer = setTimeout(loadLimits, 30000);
+  }
+}
+function drawLimits() {
+  limitLayer.clearLayers();
+  if (car) return;
+  const groups = {}, placed = [], view = map.getBounds();
+  for (const l of limits) {
+    (groups[l.text] ??= []).push(l.path);
+    if (map.getZoom() < 14) continue;
+    // Schild in die Mitte der Straße, aber nicht dichter als 70 Pixel
+    const at = l.path[l.path.length >> 1];
+    if (!view.contains(at)) continue;
+    const px = map.latLngToContainerPoint(at);
+    if (placed.some(p => p.distanceTo(px) < 70)) continue;
+    placed.push(px);
+    L.marker(at, { pane: 'limits', icon: L.divIcon({ className: 'sign', html: l.sign, iconSize: [36, 36] }) }).bindPopup(l.text).addTo(limitLayer);
+  }
+  for (const t in groups) L.polyline(groups[t], { pane: 'limits', color: '#c8102e', weight: 4, opacity: .85 }).bindPopup(t).addTo(limitLayer);
+}
+map.on('moveend', loadLimits);
 
 // ---------- Suche ----------
 let timer, searchNo = 0;
@@ -212,14 +281,14 @@ const locate = () => new Promise((ok, no) => navigator.geolocation.getCurrentPos
 async function fetchRoutes(from, to, alternates, heading) {
   let r, j;
   try {
-    r = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify({ ...Nav.routeRequest(from, to, vehicle, heading), alternates })));
+    r = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify({ ...Nav.routeRequest(from, to, car ? null : vehicle, heading), alternates })));
     j = await r.json();
   } catch { throw new Error('Der Routendienst ist nicht erreichbar. Bitte Internetverbindung prüfen.'); }
   // Bewusst kein Ausweichen auf eine Pkw-Route: die würde die Maße ignorieren.
   if (!r.ok) throw new Error(j.error_code === 442 || j.error_code === 171
-    ? 'Für diese Fahrzeugmaße gibt es keine passende Route.' : 'Der Routendienst meldet einen Fehler: ' + (j.error || r.status));
+    ? (car ? 'Dorthin gibt es keine Route.' : 'Für diese Fahrzeugmaße gibt es keine passende Route.') : 'Der Routendienst meldet einen Fehler: ' + (j.error || r.status));
   const built = [j, ...(j.alternates || [])].map(x => Nav.buildRoute(x.trip)), checks = {};
-  for (const b of built) b.warning = await (checks[b.shape[0]] ??= checkStart(b.shape[0]));
+  for (const b of built) b.warning = car ? '' : await (checks[b.shape[0]] ??= checkStart(b.shape[0]));
   return built;
 }
 async function checkStart([lat, lon]) {
@@ -296,7 +365,7 @@ function onPosition({ coords: c }) {
   if (s.left < 30) { speak('Ziel erreicht.'); stop(); return message('Ziel erreicht.'); }
   $('dist').textContent = Nav.fmtDist(s.toNext); $('step').textContent = isEnd ? 'Dem Straßenverlauf bis zum Ziel folgen' : step.text;
   $('left').textContent = `${Nav.fmtDist(s.left)}, ${Nav.fmtTime(s.time)}`;
-  $('eta').textContent = 'Ankunft ' + new Date(Date.now() + s.time * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  $('eta').textContent = (car ? 'PKW, ' : '') + 'Ankunft ' + new Date(Date.now() + s.time * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
   // Zwei Ansagen je Manöver: etwa 40 und 10 Sekunden vorher
   const near = Math.max(50, speed * 10), far = Math.max(300, speed * 40);
@@ -321,6 +390,7 @@ async function reroute(p, heading) {
   finally { if (mine === session) busy = false; }
 }
 
+loadLimits();
 showVehicle(!vehicle.length);
 if (!vehicle.length) message('Bitte einmalig die Länge eures Wohnmobils eintragen.');
 }
