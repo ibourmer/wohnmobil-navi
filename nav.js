@@ -119,6 +119,88 @@
     return { off: s.off, along: s.along, next: n, toNext, left: route.length - s.along, time };
   }
 
+  // ---------- Export für Google Maps und Apple Karten ----------
+  const MAX_PINS = 8; // Google erlaubt 9, der Routendienst zum Prüfen aber nur 10 Orte samt Start und Ziel
+
+  function pointAt(route, along) {
+    const { shape, cum } = route;
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= along) lo = m; else hi = m; }
+    const t = cum[hi] > cum[lo] ? (along - cum[lo]) / (cum[hi] - cum[lo]) : 0;
+    return [0, 1].map(i => shape[lo][i] + t * (shape[hi][i] - shape[lo][i]));
+  }
+
+  // Abschnitte [von, bis] in Metern, auf denen Route a nicht auf Route b liegt (Raster von etwa 45 m)
+  function deviations(a, b) {
+    const k = Math.cos(a.shape[0][0] * Math.PI / 180), cells = new Set(), runs = [];
+    const cell = p => [Math.round(p[0] * 2500), Math.round(p[1] * 2500 * k)];
+    for (let d = 0; d < b.length; d += 25) cells.add(cell(pointAt(b, d)).join());
+    const covered = p => {
+      const [y, x] = cell(p);
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (cells.has((y + i) + ',' + (x + j))) return true;
+      return false;
+    };
+    for (let d = 0; d < a.length; d += 50) {
+      if (covered(pointAt(a, d))) continue;
+      const last = runs[runs.length - 1];
+      if (last && d - last[1] <= 300) last[1] = d; else runs.push([d, d]);
+    }
+    return runs.filter(r => r[1] - r[0] >= 100);
+  }
+
+  // Punkt im mittleren Teil des Abschnitts, möglichst weit weg von Abzweigungen
+  function pickPin(route, [from, to]) {
+    let best = -1, at = (from + to) / 2;
+    for (let i = 0; i <= 20; i++) {
+      const d = from + (to - from) * (.3 + .02 * i);
+      const clear = Math.min(200, ...route.steps.map(s => Math.abs(s.at - d))) - Math.abs(i - 10);
+      if (clear > best) { best = clear; at = d; }
+    }
+    return at;
+  }
+  function largestGap(from, to, pins) {
+    const e = [from, ...pins.filter(p => p > from && p < to), to];
+    let g = [from, from];
+    for (let i = 1; i < e.length; i++) if (e[i] - e[i - 1] > g[1] - g[0]) g = [e[i - 1], e[i]];
+    return g;
+  }
+
+  // Setzt Zwischenpunkte dort, wo eine normale Pkw-Route von unserer abweicht.
+  // carRoute(punkte) liefert die Pkw-Route über diese Punkte.
+  async function planPins(route, carRoute) {
+    const pins = [], add = p => { pins.push(p); pins.sort((a, b) => a - b); };
+    const points = () => pins.map(p => pointAt(route, p));
+    for (let round = 0; round < 4 && pins.length < MAX_PINS; round++) {
+      const devs = deviations(route, await carRoute(points())).sort((a, b) => b[1] - b[0] - a[1] + a[0]);
+      const before = pins.length;
+      for (const [from, to] of devs) {
+        const g = largestGap(from, to, pins);
+        if (pins.length < MAX_PINS && g[1] - g[0] >= 100) add(pickPin(route, g));
+      }
+      if (pins.length === before) break;
+    }
+    // Restliche Punkte gleichmäßig verteilen, damit Google auch bei Stau wenig Spielraum hat
+    while (pins.length < MAX_PINS) {
+      const g = largestGap(0, route.length, pins);
+      if (g[1] - g[0] < 3000) break;
+      add(pickPin(route, g));
+    }
+    const car = await carRoute(points()), sum = r => r.reduce((s, [a, b]) => s + b - a, 0);
+    return { points: points(), open: Math.max(sum(deviations(route, car)), sum(deviations(car, route))) };
+  }
+
+  // from = null: Start am aktuellen Standort
+  const c = p => p.map(x => x.toFixed(6)).join(',');
+  function googleLink(from, to, points) {
+    const q = { api: 1, ...(from && { origin: c(from) }), destination: c(to), travelmode: 'driving', ...(points.length && { waypoints: points.map(c).join('|') }) };
+    return 'https://www.google.com/maps/dir/?' + new URLSearchParams(q);
+  }
+
+  function appleLink(from, to, points) { // ab iOS 18.4
+    const q = [...(from ? [['source', c(from)]] : []), ['destination', c(to)], ...points.map(p => ['waypoint', c(p)]), ['mode', 'driving']];
+    return 'https://maps.apple.com/directions?' + new URLSearchParams(q);
+  }
+
   function fmtDist(m) {
     if (m >= 10000) return Math.round(m / 1000) + ' km';
     if (m >= 1000) return (m / 1000).toFixed(1).replace('.', ',') + ' km';
@@ -129,6 +211,6 @@
     return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
   }
 
-  const api = { dist, decode, routeRequest, startLimits, limitsQuery, limitOf, buildRoute, progress, fmtDist, fmtTime };
+  const api = { dist, decode, routeRequest, startLimits, limitsQuery, limitOf, buildRoute, progress, deviations, planPins, googleLink, appleLink, fmtDist, fmtTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Nav = api;
 })(this);

@@ -34,6 +34,9 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 #mode{display:flex;margin-bottom:8px;padding:3px;border-radius:12px;background:#e6e9ed}
 #mode button{flex:1;min-height:44px;background:none}
 #mode button[aria-pressed=true]{background:var(--blue);color:#fff}
+#google p{margin:10px 0;font-size:15px}
+#google .row{margin-top:8px}
+#google a{display:grid;place-items:center;min-height:48px;padding:4px 10px;border-radius:10px;background:var(--blue);color:#fff;font-weight:600;text-align:center;text-decoration:none}
 #legend{position:fixed;z-index:1;left:10px;bottom:calc(48px + env(safe-area-inset-bottom));padding:5px 10px;border-radius:8px;background:#fff;font-size:14px;box-shadow:0 1px 5px #0004}
 #legend::before{content:'';display:inline-block;width:22px;height:5px;margin-right:7px;vertical-align:middle;background:var(--red)}
 .sign{display:grid;place-items:center;border:4px solid var(--red);border-radius:50%;background:#fff;color:#14181d;font:700 11px/1 system-ui,sans-serif}
@@ -85,6 +88,12 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
     <div id="result" hidden>
       <div id="routes"></div>
       <button id="go" class="main" type="button" style="width:100%">Navigation starten</button>
+      <button id="export" type="button" style="width:100%;margin-top:8px">An Google Maps oder Apple Karten übergeben</button>
+      <div id="google" hidden>
+        <p id="gnote"></p>
+        <div class="row"><a id="gopen" target="_blank" rel="noopener">Google Maps öffnen</a><button data-share="gopen" type="button">Link teilen</button></div>
+        <div class="row"><a id="aopen" target="_blank" rel="noopener">Apple Karten öffnen</a><button data-share="aopen" type="button">Link teilen</button></div>
+      </div>
     </div>
   </div>
   <p id="msg" role="alert" hidden></p>
@@ -99,7 +108,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 </section>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="nav.js?v=3"></script>
+<script src="nav.js?v=4"></script>
 <script>
 {
 const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/', OVERPASS = 'https://overpass-api.de/api/interpreter';
@@ -151,7 +160,7 @@ const map = L.map('map', { zoomControl: false }).setView([51.2, 10.2], 6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Routing: Valhalla/FOSSGIS, Suche: Photon, Beschränkungen: Overpass' }).addTo(map);
 let lines = [], me, routes = [], route, origin, target, places = { from: null, to: null };
-function clearRoute() { route = null; routes = []; drawRoutes(); $('result').hidden = true; $('calc').hidden = false; }
+function clearRoute() { resetExport(); route = null; routes = []; drawRoutes(); $('result').hidden = true; $('calc').hidden = false; }
 // Gewählte Route blau und zuoberst, die anderen grau und antippbar
 function drawRoutes() {
   lines.forEach(l => l.remove());
@@ -160,7 +169,7 @@ function drawRoutes() {
       .on('click', () => { if ($('plan').hidden === false) choose(r); }).addTo(map));
 }
 function choose(r) {
-  route = r; drawRoutes();
+  route = r; drawRoutes(); resetExport();
   $('routes').replaceChildren(...routes.map(x => {
     const b = document.createElement('button'), s = document.createElement('small');
     b.type = 'button'; b.textContent = `${Nav.fmtTime(x.time)}, ${Nav.fmtDist(x.length)}`;
@@ -313,6 +322,49 @@ $('calc').onclick = async () => {
     map.fitBounds(L.latLngBounds(found.flatMap(r => r.shape)), { paddingTopLeft: [20, $('plan').offsetHeight + 20], paddingBottomRight: [20, 50] });
   } catch (e) { message(e.message); }
   $('calc').disabled = false;
+};
+
+// ---------- Export für Google Maps und Apple Karten ----------
+let exportNo = 0;
+function resetExport() {
+  exportNo++; $('google').hidden = true; $('export').hidden = false; $('export').disabled = false;
+  $('export').textContent = 'An Google Maps oder Apple Karten übergeben';
+}
+$('export').onclick = async () => {
+  const no = ++exportNo, r = route, from = origin, to = target;
+  $('export').disabled = true; $('export').textContent = 'Zwischenpunkte werden gesetzt';
+  let first = true;
+  const carRoute = async points => {
+    if (!first) await new Promise(ok => setTimeout(ok, 1100)); // der Routendienst erlaubt eine Anfrage pro Sekunde
+    first = false;
+    if (no !== exportNo) throw 0;
+    const q = Nav.routeRequest(from, to, null);
+    q.locations.splice(1, 0, ...points.map(([lat, lon]) => ({ lat, lon, type: 'via' })));
+    const a = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify(q)));
+    if (!a.ok) throw 0;
+    return Nav.buildRoute((await a.json()).trip);
+  };
+  try {
+    const p = await Nav.planPins(r, carRoute);
+    if (no !== exportNo) return;
+    $('gopen').href = Nav.googleLink(places.from, to, p.points);
+    $('aopen').href = Nav.appleLink(places.from, to, p.points);
+    $('gnote').textContent = `${p.points.length} Zwischenpunkte gesetzt. `
+      + (p.open > 300 ? `Achtung: Auf etwa ${Nav.fmtDist(p.open)} könnten die Karten-Apps trotzdem anders fahren. ` : '')
+      + (car ? 'Vergleicht die Route vor der Abfahrt.' : 'Beide Apps kennen eure Fahrzeugmaße nicht. Vergleicht die Route vor der Abfahrt, und folgt unterwegs keiner Umleitung ungeprüft.');
+    $('google').hidden = false; $('export').hidden = true;
+  } catch {
+    if (no !== exportNo) return;
+    resetExport(); message('Der Link konnte nicht erstellt werden. Bitte gleich noch einmal versuchen.');
+  }
+};
+for (const b of document.querySelectorAll('[data-share]')) b.onclick = async () => {
+  const url = $(b.dataset.share).href;
+  try {
+    if (navigator.share) return await navigator.share({ url });
+    await navigator.clipboard.writeText(url); b.textContent = 'Link kopiert';
+    setTimeout(() => { b.textContent = 'Link teilen'; }, 2000);
+  } catch (e) { if (e.name !== 'AbortError') message('Teilen hat nicht geklappt.'); }
 };
 
 // ---------- Navigation ----------

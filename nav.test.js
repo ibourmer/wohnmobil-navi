@@ -42,3 +42,13 @@ test('3,5-t-Beschränkungen erkennen', () => {
     ['3,5t', '3,5t', '2,8t', 'Lkw', 'Lkw', 'Lkw']);
   assert.deepEqual([s({ maxweight: '7.5' }), s({ hgv: 'yes' }), s({})], [undefined, undefined, undefined]);
 });
+test('Zwischenpunkt liegt auf der Abweichung', async () => {
+  const mk = (shape) => { const c = [0]; for (let i = 1; i < shape.length; i++) c.push(c[i - 1] + Nav.dist(shape[i - 1], shape[i])); return { shape, cum: c, length: c.at(-1), steps: [{ at: 0 }, { at: c.at(-1) }] }; };
+  const ours = mk([[52, 10], [52.01, 10], [52.01, 10.02], [52, 10.02]]), direct = mk([[52, 10], [52, 10.02]]);
+  assert.equal(Nav.deviations(ours, ours).length, 0);
+  const p = await Nav.planPins(ours, async pts => pts.length ? ours : direct);
+  assert.ok(p.points.length >= 1 && p.points[0][0] > 52.005); assert.equal(p.open, 0);
+  const l = new URL(Nav.googleLink(null, [52, 10.02], p.points));
+  assert.equal(new URL(Nav.appleLink(null, [52, 10.02], [[1, 2], [3, 4]])).searchParams.getAll('waypoint').join('|'), '1.000000,2.000000|3.000000,4.000000');
+  assert.equal(l.searchParams.get('destination'), '52.000000,10.020000'); assert.equal(l.searchParams.has('origin'), false);
+});
