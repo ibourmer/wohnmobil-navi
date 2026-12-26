@@ -52,3 +52,8 @@ test('Zwischenpunkt liegt auf der Abweichung', async () => {
   assert.equal(new URL(Nav.appleLink(null, [52, 10.02], [[1, 2], [3, 4]])).searchParams.getAll('waypoint').join('|'), '1.000000,2.000000|3.000000,4.000000');
   assert.equal(l.searchParams.get('destination'), '52.000000,10.020000'); assert.equal(l.searchParams.has('origin'), false);
 });
+test('Reststrecke ab aktueller Position', () => {
+  const r = Nav.restOf(route, 500);
+  assert.ok(Math.abs(r.length - 1500) < 1 && Math.abs(r.cum.at(-1) - 1500) < 1);
+  assert.deepEqual(r.steps.map(s => s.at), [500, 1500]); assert.ok(Math.abs(r.shape[0][1] - 10.0073) < .0001);
+});

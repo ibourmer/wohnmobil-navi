@@ -130,6 +130,26 @@
     return [0, 1].map(i => shape[lo][i] + t * (shape[hi][i] - shape[lo][i]));
   }
 
+  // Reststrecke ab einer Position, für die Übergabe während der Fahrt
+  function restOf(route, along) {
+    const i = route.cum.findIndex(c => c > along);
+    if (i < 0) return route;
+    return {
+      shape: [pointAt(route, along), ...route.shape.slice(i)], cum: [0, ...route.cum.slice(i).map(c => c - along)],
+      length: route.length - along, steps: route.steps.filter(s => s.at > along).map(s => ({ ...s, at: s.at - along })),
+    };
+  }
+
+  // Stelle für die Beschriftung: Mitte des längsten Stücks, das keine andere Route teilt
+  function labelPoint(route, others) {
+    let part = [0, route.length];
+    for (const o of others) {
+      const own = deviations(route, o).map(([a, b]) => [Math.max(a, part[0]), Math.min(b, part[1])]).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0];
+      if (own && own[1] > own[0]) part = own;
+    }
+    return pointAt(route, (part[0] + part[1]) / 2);
+  }
+
   // Abschnitte [von, bis] in Metern, auf denen Route a nicht auf Route b liegt (Raster von etwa 45 m)
   function deviations(a, b) {
     const k = Math.cos(a.shape[0][0] * Math.PI / 180), cells = new Set(), runs = [];
@@ -211,6 +231,6 @@
     return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
   }
 
-  const api = { dist, decode, routeRequest, startLimits, limitsQuery, limitOf, buildRoute, progress, deviations, planPins, googleLink, appleLink, fmtDist, fmtTime };
+  const api = { dist, decode, routeRequest, startLimits, limitsQuery, limitOf, buildRoute, progress, deviations, restOf, labelPoint, planPins, googleLink, appleLink, fmtDist, fmtTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Nav = api;
 })(this);

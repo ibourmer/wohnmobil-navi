@@ -23,7 +23,14 @@ button:disabled{opacity:.5}
 .panel{position:fixed;z-index:2;left:max(10px,env(safe-area-inset-left));right:10px;max-width:440px;background:#fff;border-radius:16px;box-shadow:0 3px 16px #0005;padding:14px}
 #plan{top:calc(10px + env(safe-area-inset-top));max-height:calc(100% - 50px);overflow:auto}
 #banner{top:calc(10px + env(safe-area-inset-top));background:var(--blue);color:#fff}
-#foot{bottom:calc(48px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px}
+#bottom{position:fixed;z-index:2;left:max(10px,env(safe-area-inset-left));right:10px;bottom:calc(48px + env(safe-area-inset-bottom));max-width:440px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+#bottom>*{pointer-events:auto}
+#bottom .panel{position:static;width:100%;padding:12px}
+#foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#foot button{padding:0 12px}
+#trip{display:flex;align-items:center;gap:10px;width:100%;padding:0 4px;background:none;text-align:left}
+#tripname{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.25}
+#trip b{color:var(--blue)}
 #foot div{flex:1}
 label{display:block;font-size:15px;font-weight:600;margin-bottom:10px}
 input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding:0 12px;background:#fff;font-weight:400}
@@ -34,10 +41,12 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 #mode{display:flex;margin-bottom:8px;padding:3px;border-radius:12px;background:#e6e9ed}
 #mode button{flex:1;min-height:44px;background:none}
 #mode button[aria-pressed=true]{background:var(--blue);color:#fff}
-#google p{margin:10px 0;font-size:15px}
+#google{z-index:3;bottom:calc(48px + env(safe-area-inset-bottom))}
+#google p{margin:0 0 10px;font-size:15px}
+#gclose{width:100%;margin-top:8px}
 #google .row{margin-top:8px}
 #google a{display:grid;place-items:center;min-height:48px;padding:4px 10px;border-radius:10px;background:var(--blue);color:#fff;font-weight:600;text-align:center;text-decoration:none}
-#legend{position:fixed;z-index:1;left:10px;bottom:calc(48px + env(safe-area-inset-bottom));padding:5px 10px;border-radius:8px;background:#fff;font-size:14px;box-shadow:0 1px 5px #0004}
+#legend{padding:5px 10px;border-radius:8px;background:#fff;font-size:14px;box-shadow:0 1px 5px #0004}
 #legend::before{content:'';display:inline-block;width:22px;height:5px;margin-right:7px;vertical-align:middle;background:var(--red)}
 .sign{display:grid;place-items:center;border:4px solid var(--red);border-radius:50%;background:#fff;color:#14181d;font:700 11px/1 system-ui,sans-serif}
 #hits{list-style:none;margin:0 0 10px;padding:0}
@@ -49,9 +58,12 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 .field input{padding-right:50px}
 .field button{position:absolute;right:0;top:0;width:48px;padding:0;background:none;color:#4d5660}
 .field input:placeholder-shown+button{display:none}
-#routes button{display:block;width:100%;margin-bottom:8px;padding:6px 12px;text-align:left;background:#fff;border:2px solid #c3c9d0;font-size:18px}
+#routes{display:flex;gap:6px;margin-bottom:10px}
+#routes button{flex:1;min-width:0;padding:6px 8px;text-align:left;background:#fff;border:2px solid #c3c9d0;font-size:17px;line-height:1.25}
 #routes button[aria-pressed=true]{border-color:var(--blue);background:#e8f0fb}
-#routes small{display:block;font-size:15px;font-weight:400;color:#4d5660}
+#routes small{display:block;font-size:14px;font-weight:400;color:#4d5660;hyphens:auto;-webkit-hyphens:auto;overflow-wrap:break-word}
+.time{display:grid;place-items:center;border-radius:8px;background:#fff;color:#14181d;font:600 14px/1 system-ui,sans-serif;box-shadow:0 1px 5px #0007}
+.time.on{background:var(--blue);color:#fff}
 #dist{font-size:44px;font-weight:700;line-height:1.05}
 #step{font-size:21px;line-height:1.25}
 #warn:not(:empty){margin-top:10px;padding:10px;border-radius:10px;background:var(--red);font-weight:700}
@@ -63,6 +75,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 <div id="map"></div>
 
 <section id="plan" class="panel">
+  <div id="form">
   <div id="mode" role="group" aria-label="Fahrzeug">
     <button type="button" data-car="" aria-pressed="true">Womo</button><button type="button" data-car="1" aria-pressed="false">PKW</button>
   </div>
@@ -85,30 +98,37 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
     <div class="field"><input id="to" placeholder="Straße Nr., Ort oder Stellplatz" autocomplete="off"><button type="button" aria-label="Ziel löschen">✕</button></div>
     <ul id="hits"></ul>
     <button id="calc" class="main" type="button" style="width:100%">Route berechnen</button>
-    <div id="result" hidden>
-      <div id="routes"></div>
-      <button id="go" class="main" type="button" style="width:100%">Navigation starten</button>
-      <button id="export" type="button" style="width:100%;margin-top:8px">An Google Maps oder Apple Karten übergeben</button>
-      <div id="google" hidden>
-        <p id="gnote"></p>
-        <div class="row"><a id="gopen" target="_blank" rel="noopener">Google Maps öffnen</a><button data-share="gopen" type="button">Link teilen</button></div>
-        <div class="row"><a id="aopen" target="_blank" rel="noopener">Apple Karten öffnen</a><button data-share="aopen" type="button">Link teilen</button></div>
-      </div>
-    </div>
   </div>
+  </div>
+  <button id="trip" type="button" hidden><span id="tripname"></span><b>Ändern</b></button>
   <p id="msg" role="alert" hidden></p>
 </section>
 
-<div id="legend"></div>
 <section id="banner" class="panel" hidden><div id="dist"></div><div id="step"></div><div id="warn"></div></section>
+<div id="bottom">
+<div id="legend"></div>
+<section id="result" class="panel" hidden>
+  <div id="routes"></div>
+  <div class="row"><button id="go" class="main" type="button">Starten</button><button type="button" data-export>An Karten-App</button></div>
+</section>
 <section id="foot" class="panel" hidden>
   <div><span id="left"></span><br><span id="eta"></span></div>
   <button id="follow" type="button" hidden>Zentrieren</button>
+  <button type="button" data-export>Karten-App</button>
   <button id="stop" type="button">Beenden</button>
+</section>
+</div>
+<section id="google" class="panel" role="dialog" aria-label="An Karten-App übergeben" hidden>
+  <p id="gnote" role="status"></p>
+  <div id="glinks">
+    <div class="row"><a id="gopen" target="_blank" rel="noopener">Google Maps öffnen</a><button data-share="gopen" type="button">Link teilen</button></div>
+    <div class="row"><a id="aopen" target="_blank" rel="noopener">Apple Karten öffnen</a><button data-share="aopen" type="button">Link teilen</button></div>
+  </div>
+  <button id="gclose" type="button">Schließen</button>
 </section>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="nav.js?v=4"></script>
+<script src="nav.js?v=5"></script>
 <script>
 {
 const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/', OVERPASS = 'https://overpass-api.de/api/interpreter';
@@ -159,21 +179,26 @@ function message(t) { $('msg').textContent = t; $('msg').hidden = !t; }
 const map = L.map('map', { zoomControl: false }).setView([51.2, 10.2], 6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Routing: Valhalla/FOSSGIS, Suche: Photon, Beschränkungen: Overpass' }).addTo(map);
-let lines = [], me, routes = [], route, origin, target, places = { from: null, to: null };
-function clearRoute() { resetExport(); route = null; routes = []; drawRoutes(); $('result').hidden = true; $('calc').hidden = false; }
+let watch = null, lines = [], me, routes = [], route, origin, target, places = { from: null, to: null };
+function clearRoute() { resetExport(); route = null; routes = []; drawRoutes(); showRoutes(false); }
+// Mit Routen: Eingabe zu einer Zeile zusammengeklappt, damit die Karte frei ist
+function showRoutes(on) { $('result').hidden = $('trip').hidden = !on; $('form').hidden = on; }
+$('trip').onclick = () => { message(''); clearRoute(); };
 // Gewählte Route blau und zuoberst, die anderen grau und antippbar
 function drawRoutes() {
   lines.forEach(l => l.remove());
   lines = [...routes.filter(r => r !== route), ...(route ? [route] : [])].map(r =>
     L.polyline(r.shape, { color: r === route ? '#0b4ea2' : '#5f6973', weight: 8, opacity: r === route ? .85 : .6 })
-      .on('click', () => { if ($('plan').hidden === false) choose(r); }).addTo(map));
+      .on('click', () => { if (watch == null) choose(r); }).addTo(map));
+  if (watch == null && routes.length > 1) for (const r of routes) lines.push(L.marker(r.label, { zIndexOffset: r === route ? 100 : 0,
+    icon: L.divIcon({ className: r === route ? 'time on' : 'time', html: Nav.fmtTime(r.time), iconSize: [92, 30] }) }).on('click', () => choose(r)).addTo(map));
 }
 function choose(r) {
   route = r; drawRoutes(); resetExport();
   $('routes').replaceChildren(...routes.map(x => {
     const b = document.createElement('button'), s = document.createElement('small');
-    b.type = 'button'; b.textContent = `${Nav.fmtTime(x.time)}, ${Nav.fmtDist(x.length)}`;
-    s.textContent = x.via.length ? 'über ' + x.via.join(' und ') : '';
+    b.type = 'button'; b.textContent = Nav.fmtTime(x.time);
+    s.textContent = [Nav.fmtDist(x.length), ...x.via].join(', ');
     b.append(s); b.setAttribute('aria-pressed', x === r); b.onclick = () => choose(x);
     return b;
   }));
@@ -317,22 +342,23 @@ $('calc').onclick = async () => {
     await takeFirst('from'); await takeFirst('to');
     const from = places.from || await locate(), to = places.to;
     const found = await fetchRoutes(from, to, 2);
-    routes = found; origin = from; target = to; choose(found[0]);
-    $('result').hidden = false; $('calc').hidden = true;
-    map.fitBounds(L.latLngBounds(found.flatMap(r => r.shape)), { paddingTopLeft: [20, $('plan').offsetHeight + 20], paddingBottomRight: [20, 50] });
+    for (const r of found) r.label = Nav.labelPoint(r, found.filter(o => o !== r));
+    routes = found; origin = from; target = to; choose(found[0]); showRoutes(true);
+    $('tripname').textContent = `${car ? 'PKW' : 'Womo'}: ${$('from').value.split(',')[0] || 'Mein Standort'} → ${$('to').value.split(',')[0]}`;
+    map.fitBounds(L.latLngBounds(found.flatMap(r => r.shape)), { paddingTopLeft: [40, $('plan').offsetHeight + 30], paddingBottomRight: [40, $('bottom').offsetHeight + 65] });
   } catch (e) { message(e.message); }
   $('calc').disabled = false;
 };
 
 // ---------- Export für Google Maps und Apple Karten ----------
 let exportNo = 0;
-function resetExport() {
-  exportNo++; $('google').hidden = true; $('export').hidden = false; $('export').disabled = false;
-  $('export').textContent = 'An Google Maps oder Apple Karten übergeben';
-}
-$('export').onclick = async () => {
-  const no = ++exportNo, r = route, from = origin, to = target;
-  $('export').disabled = true; $('export').textContent = 'Zwischenpunkte werden gesetzt';
+function resetExport() { exportNo++; $('google').hidden = true; }
+$('gclose').onclick = resetExport;
+for (const b of document.querySelectorAll('[data-export]')) b.onclick = async () => {
+  // Während der Fahrt nur die Reststrecke ab der letzten Position
+  const no = ++exportNo, driving = watch != null, r = driving ? Nav.restOf(route, along) : route;
+  const from = driving ? r.shape[0] : origin, to = target, linkFrom = driving ? null : places.from;
+  $('google').hidden = false; $('glinks').hidden = true; $('gnote').textContent = 'Zwischenpunkte werden gesetzt, das dauert ein paar Sekunden.';
   let first = true;
   const carRoute = async points => {
     if (!first) await new Promise(ok => setTimeout(ok, 1100)); // der Routendienst erlaubt eine Anfrage pro Sekunde
@@ -347,15 +373,15 @@ $('export').onclick = async () => {
   try {
     const p = await Nav.planPins(r, carRoute);
     if (no !== exportNo) return;
-    $('gopen').href = Nav.googleLink(places.from, to, p.points);
-    $('aopen').href = Nav.appleLink(places.from, to, p.points);
+    $('gopen').href = Nav.googleLink(linkFrom, to, p.points);
+    $('aopen').href = Nav.appleLink(linkFrom, to, p.points);
     $('gnote').textContent = `${p.points.length} Zwischenpunkte gesetzt. `
       + (p.open > 300 ? `Achtung: Auf etwa ${Nav.fmtDist(p.open)} könnten die Karten-Apps trotzdem anders fahren. ` : '')
-      + (car ? 'Vergleicht die Route vor der Abfahrt.' : 'Beide Apps kennen eure Fahrzeugmaße nicht. Vergleicht die Route vor der Abfahrt, und folgt unterwegs keiner Umleitung ungeprüft.');
-    $('google').hidden = false; $('export').hidden = true;
+      + (car ? 'Vergleicht dort die Route.' : 'Beide Apps kennen eure Fahrzeugmaße nicht. Vergleicht dort die Route, und folgt unterwegs keiner Umleitung ungeprüft.');
+    $('glinks').hidden = false;
   } catch {
     if (no !== exportNo) return;
-    resetExport(); message('Der Link konnte nicht erstellt werden. Bitte gleich noch einmal versuchen.');
+    $('gnote').textContent = 'Der Link konnte nicht erstellt werden. Bitte schließen und gleich noch einmal versuchen.';
   }
 };
 for (const b of document.querySelectorAll('[data-share]')) b.onclick = async () => {
@@ -364,11 +390,11 @@ for (const b of document.querySelectorAll('[data-share]')) b.onclick = async () 
     if (navigator.share) return await navigator.share({ url });
     await navigator.clipboard.writeText(url); b.textContent = 'Link kopiert';
     setTimeout(() => { b.textContent = 'Link teilen'; }, 2000);
-  } catch (e) { if (e.name !== 'AbortError') message('Teilen hat nicht geklappt.'); }
+  } catch (e) { if (e.name !== 'AbortError') $('gnote').textContent = 'Teilen hat nicht geklappt.'; }
 };
 
 // ---------- Navigation ----------
-let watch, lock, along, offCount, spoken, following, lastTry, busy, session = 0;
+let lock, along, offCount, spoken, following, lastTry, busy, session = 0;
 function speak(t) {
   speechSynthesis?.cancel();
   const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; speechSynthesis?.speak(u);
@@ -377,7 +403,7 @@ async function keepAwake() { try { lock = await navigator.wakeLock.request('scre
 document.addEventListener('visibilitychange', () => { if (watch != null && !document.hidden) keepAwake(); });
 
 $('go').onclick = () => {
-  routes = [route]; drawRoutes();
+  resetExport(); $('result').hidden = true;
   session++; along = 0; offCount = 0; spoken = {}; following = true; lastTry = 0; busy = false;
   $('plan').hidden = true; $('banner').hidden = $('foot').hidden = false; $('follow').hidden = true;
   $('dist').textContent = ''; $('step').textContent = 'Warte auf GPS';
@@ -385,6 +411,7 @@ $('go').onclick = () => {
   speak('Navigation gestartet. ' + route.warning); $('warn').textContent = route.warning; keepAwake();
   watch = navigator.geolocation.watchPosition(onPosition, () => { $('dist').textContent = ''; $('step').textContent = 'Kein GPS-Signal'; },
     { enableHighAccuracy: true, maximumAge: 1000 });
+  routes = [route]; drawRoutes();
 };
 $('stop').onclick = stop;
 function stop() {
@@ -437,7 +464,7 @@ async function reroute(p, heading) {
   try {
     const [r] = await fetchRoutes(p, target, 0, heading);
     if (mine !== session) return;
-    routes = [r]; route = r; along = 0; offCount = 0; spoken = {}; drawRoutes(); $('warn').textContent = r.warning; speak('Die Route wurde neu berechnet. ' + r.warning);
+    resetExport(); routes = [r]; route = r; along = 0; offCount = 0; spoken = {}; drawRoutes(); $('warn').textContent = r.warning; speak('Die Route wurde neu berechnet. ' + r.warning);
   } catch (e) { if (mine === session) $('step').textContent = e.message; }
   finally { if (mine === session) busy = false; }
 }
