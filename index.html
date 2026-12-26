@@ -87,7 +87,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
     </div>
     <div class="row">
       <label>Gewicht (t)<input id="weight" inputmode="decimal"></label>
-      <label>Länge (m)<input id="length" inputmode="decimal" placeholder="z. B. 7,2"></label>
+      <label>Länge (m)<input id="length" inputmode="decimal"></label>
     </div>
     <button class="main" style="width:100%">Maße speichern</button>
   </form>
@@ -137,7 +137,7 @@ const num = v => String(v).replace('.', ',');
 const LIMITS = { height: [1.5, 4.5], width: [1.5, 3], weight: [1, 40], length: [3, 20] };
 
 // ---------- Fahrzeug ----------
-let vehicle = { height: 3.3, width: 2.3, weight: 4.2, length: null };
+let vehicle = { height: 3.3, width: 2.3, weight: 4.2, length: 7 };
 try { Object.assign(vehicle, JSON.parse(localStorage.getItem('vehicle'))); } catch {}
 
 // Bewusst nicht gespeichert: Nach jedem Öffnen gilt wieder das Womo mit seinen Maßen
@@ -145,20 +145,20 @@ let car = false;
 for (const b of document.querySelectorAll('#mode button')) b.onclick = () => {
   car = !!b.dataset.car;
   for (const x of document.querySelectorAll('#mode button')) x.setAttribute('aria-pressed', x === b);
-  message(''); clearRoute(); showVehicle(!car && !vehicle.length); loadLimits();
+  message(''); clearRoute(); showVehicle(false); loadLimits();
 };
 
 function showVehicle(edit) {
   $('signs').hidden = car;
   $('signs').replaceChildren(...[['height', 'm'], ['width', 'm'], ['weight', 't'], ['length', 'm']].map(([k, u]) => {
     const b = document.createElement('b');
-    b.textContent = vehicle[k] ? num(vehicle[k]) + u : '?';
+    b.textContent = num(vehicle[k]) + u;
     return b;
   }), Object.assign(document.createElement('span'), { textContent: 'Ändern' }));
-  for (const k in LIMITS) $(k).value = vehicle[k] ? num(vehicle[k]) : '';
+  for (const k in LIMITS) $(k).value = num(vehicle[k]);
   $('veh').hidden = !edit; $('search').hidden = edit;
 }
-$('signs').onclick = () => { showVehicle($('veh').hidden || !vehicle.length); };
+$('signs').onclick = () => { showVehicle($('veh').hidden); };
 $('veh').onsubmit = e => {
   e.preventDefault();
   const v = {};
@@ -476,8 +476,7 @@ async function reroute(p, heading) {
 }
 
 loadLimits();
-showVehicle(!vehicle.length);
-if (!vehicle.length) message('Bitte einmalig die Länge eures Wohnmobils eintragen.');
+showVehicle(false);
 }
 </script>
 </body>
