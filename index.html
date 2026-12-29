@@ -63,7 +63,8 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 .field{position:relative;margin-bottom:10px}
 .field input{padding-right:50px}
 .field button{position:absolute;right:0;top:0;width:48px;padding:0;background:none;color:#4d5660}
-.field input:placeholder-shown+button{display:none}
+.field input:placeholder-shown+button,.field input:not(:placeholder-shown)~#here{display:none}
+#here svg{display:block;margin:auto;color:var(--blue)}
 #routes{display:flex;gap:6px;margin-bottom:10px}
 #routes button{flex:1;min-width:0;padding:6px 8px;text-align:left;background:#fff;border:2px solid #c3c9d0;font-size:17px;line-height:1.25}
 #routes button[aria-pressed=true]{border-color:var(--blue);background:#e8f0fb}
@@ -107,7 +108,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
   </form>
   <div id="search">
     <label for="from">Start</label>
-    <div class="field"><input id="from" placeholder="Mein Standort" autocomplete="off"><button type="button" aria-label="Start löschen">✕</button></div>
+    <div class="field"><input id="from" placeholder="Mein Standort" autocomplete="off"><button type="button" aria-label="Start löschen">✕</button><button id="here" type="button" aria-label="Meinen Standort als Start verwenden"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg></button></div>
     <label for="to">Ziel</label>
     <div class="field"><input id="to" placeholder="Straße Nr., Ort oder Stellplatz" autocomplete="off"><button type="button" aria-label="Ziel löschen">✕</button></div>
     <ul id="hits"></ul>
@@ -322,7 +323,7 @@ function hit(f, x) {
   return li;
 }
 
-for (const b of document.querySelectorAll('.field button')) b.onclick = () => {
+for (const b of document.querySelectorAll('.field input+button')) b.onclick = () => {
   const i = b.previousElementSibling; i.value = ''; i.oninput(); message(''); i.focus();
 };
 
@@ -453,22 +454,22 @@ $('orient').onclick = () => {
   try { localStorage.setItem('headingUp', headingUp ? '1' : '0'); } catch {}
   orient(); if (me) map.setView(me.getLatLng(), map.getZoom(), { animate: false });
 };
-$('locate').onclick = async () => {
+$('locate').onclick = $('here').onclick = async () => {
   if (watch != null) {
     following = true; orient();
     if (me) map.setView(me.getLatLng(), 16, { animate: false });
     return;
   }
-  $('locate').disabled = true;
+  $('locate').disabled = $('here').disabled = true; message('');
   try {
     const p = await locate();
     if (watch != null) return;
-    showMe(p); map.setView(p, 16, { animate: false });
+    showMe(p); map.setView(p, 16, { animate: false }); $('from').placeholder = 'Mein Standort (gefunden)';
     // in die Mitte des freien Bereichs zwischen den Feldern schieben
     const free = ($('plan').getBoundingClientRect().bottom + $('bottom').getBoundingClientRect().top) / 2;
     map.panBy([0, innerHeight / 2 - free], { animate: false });
   } catch (e) { message(e.message); }
-  finally { $('locate').disabled = false; }
+  finally { $('locate').disabled = $('here').disabled = false; }
 };
 function showMe(p) {
   if (!me) me = L.marker(p, { icon: L.divIcon({ className: '', iconSize: [30, 30],
