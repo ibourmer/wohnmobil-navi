@@ -150,7 +150,7 @@ input{width:100%;height:48px;border:1px solid #8b939c;border-radius:10px;padding
 </section>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="nav.js?v=7"></script>
+<script src="nav.js?v=8"></script>
 <script>
 {
 const ROUTER = 'https://valhalla1.openstreetmap.de/', GEOCODER = 'https://photon.komoot.io/api/', OVERPASS = 'https://overpass-api.de/api/interpreter';
@@ -234,7 +234,7 @@ function choose(r) {
   const notes = r.warning ? [r.warning] : [];
   const gaps = [['beginnt', 'Start', Nav.dist(origin, r.shape[0])], ['endet', 'Ziel', Nav.dist(target, r.shape.at(-1))]].filter(g => g[2] > 150);
   if (gaps.length) notes.push(gaps.map(([v, n, d]) => `Die Route ${v} ${Nav.fmtDist(d)} vom ${n} entfernt.`).join(' ')
-    + (car ? '' : ' Die Straßen dort sind vermutlich für euer Wohnmobil gesperrt.'));
+    + ' Näher kommt ihr mit dem Fahrzeug vermutlich nicht heran, zum Beispiel wegen einer Fußgängerzone oder Sperrung.');
   message(notes.join(' '));
 }
 
@@ -390,28 +390,31 @@ for (const b of document.querySelectorAll('[data-export]')) b.onclick = async ()
   // Während der Fahrt nur die Reststrecke ab der letzten Position
   const no = ++exportNo, driving = watch != null, r = driving ? Nav.restOf(route, along) : route;
   const from = driving ? r.shape[0] : origin, to = target, linkFrom = driving ? null : places.from;
-  $('google').hidden = false; $('glinks').hidden = true; $('gnote').textContent = 'Strecke wird geprüft, das dauert ein paar Sekunden.';
-  let first = true;
-  // Wurde bewusst eine Alternative gewählt, wird sie immer mit Punkten festgehalten
-  const best = route.best && !car;
-  const ask = async (points, v) => {
-    if (!first) await new Promise(ok => setTimeout(ok, 1100)); // der Routendienst erlaubt eine Anfrage pro Sekunde
-    first = false;
+  $('google').hidden = false; $('glinks').hidden = true; $('gnote').textContent = car ? 'Strecke wird geprüft, das dauert ein paar Sekunden.' : 'Strecke und mögliche Ausweichstrecken werden auf Beschränkungen geprüft. Bei langen Strecken dauert das bis zu einer Minute.';
+  // Wurde bewusst eine Alternative gewählt, wird sie immer genau gehalten
+  const best = route.best;
+  // Der Routendienst erlaubt eine Anfrage pro Sekunde
+  let slot = 0;
+  const ask = async (points, v, more) => {
+    const wait = Math.max(0, slot - Date.now());
+    slot = Date.now() + wait + 1100;
+    await new Promise(ok => setTimeout(ok, wait));
     if (no !== exportNo) throw 0;
     const q = Nav.routeRequest(from, to, v);
     q.locations.splice(1, 0, ...points.map(([lat, lon]) => ({ lat, lon, type: 'via' })));
-    const a = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify(q)));
-    const j = await a.json();
-    if (v && (j.error_code === 442 || j.error_code === 171)) return null; // mit diesen Maßen nicht fahrbar
+    const a = await fetch(ROUTER + 'route?json=' + encodeURIComponent(JSON.stringify({ ...q, ...more }))), j = await a.json();
+    if (j.error_code === 442 || j.error_code === 171) return []; // so nicht fahrbar
     if (!a.ok) throw 0;
-    return Nav.buildRoute(j.trip);
+    return [j, ...(j.alternates || [])].map(x => Nav.buildRoute(x.trip));
   };
+  const carRoutes = (points, avoid) => ask(points, null, avoid ? { exclude_locations: [{ lat: avoid[0], lon: avoid[1] }] } : points.length ? {} : { alternates: 2 });
+  const womoRoute = async points => (await ask(points, womo()))[0] || null;
   try {
-    const p = await Nav.planPins(r, points => ask(points, null), best && (points => ask(points, womo())));
+    const p = await Nav.planPins(r, carRoutes, car ? null : womoRoute, !best);
     if (no !== exportNo) return;
     $('gopen').href = Nav.googleLink(linkFrom, to, p.points);
     $('aopen').href = Nav.appleLink(linkFrom, to, p.points);
-    $('gnote').textContent = (!p.points.length ? (car ? 'Keine Zwischenpunkte nötig. ' : 'Keine Zwischenpunkte nötig: Auf der üblichen Strecke ist keine Beschränkung für euch bekannt. ')
+    $('gnote').textContent = (!p.points.length ? (car ? 'Keine Zwischenpunkte nötig. ' : 'Keine Zwischenpunkte nötig: Auch auf den geprüften Ausweichstrecken ist keine Beschränkung für euch bekannt. ')
       : p.points.length === 1 ? '1 Zwischenpunkt gesetzt. ' : `${p.points.length} Zwischenpunkte gesetzt. `)
       + (p.open > 300 ? `Achtung: Auf etwa ${Nav.fmtDist(p.open)} könnten die Karten-Apps trotzdem anders fahren. ` : '')
       + (car ? 'Vergleicht dort die Route.' : 'Beide Apps kennen eure Fahrzeugmaße nicht. Vergleicht dort die Route, und folgt unterwegs keiner Umleitung ungeprüft.');

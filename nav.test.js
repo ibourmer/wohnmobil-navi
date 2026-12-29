@@ -46,11 +46,15 @@ test('Zwischenpunkt liegt auf der Abweichung', async () => {
   const mk = (shape) => { const c = [0]; for (let i = 1; i < shape.length; i++) c.push(c[i - 1] + Nav.dist(shape[i - 1], shape[i])); return { shape, cum: c, length: c.at(-1), steps: [{ at: 0 }, { at: c.at(-1) }] }; };
   const ours = mk([[52, 10], [52.01, 10], [52.01, 10.02], [52, 10.02]]), direct = mk([[52, 10], [52, 10.02]]);
   assert.equal(Nav.deviations(ours, ours).length, 0);
-  const p = await Nav.planPins(ours, async pts => pts.length ? ours : direct);
+  ours.time = direct.time = 600;
+  const p = await Nav.planPins(ours, async pts => [pts.length ? ours : direct], null, true); // bewusst gewählt
   assert.ok(p.points.length >= 1 && p.points[0][0] > 52.005); assert.equal(p.open, 0);
-  assert.equal((await Nav.planPins(ours, async () => ours)).points.length, 0); // Pkw fährt ohnehin gleich
-  assert.equal((await Nav.planPins(ours, async () => direct, async () => direct)).points.length, 0); // Pkw-Strecke für Womo frei
-  assert.ok((await Nav.planPins(ours, async pts => pts.length ? ours : direct, async () => null)).points.length > 0); // gesperrt
+  const n = async (car, womo) => (await Nav.planPins(ours, car, womo, false)).points.length;
+  assert.equal(await n(async () => [ours], async () => ours), 0); // keine Ausweichstrecke
+  assert.equal(await n(async () => [direct], async () => direct), 0); // Pkw-Strecke für Womo frei
+  assert.ok(await n(async pts => [pts.length ? ours : direct], async () => null) > 0); // Pkw-Strecke gesperrt
+  // Pkw fährt normal wie wir, aber die Ausweichstrecke ist gesperrt (Fall A 43 bei Herne)
+  assert.ok(await n(async (pts, avoid) => [avoid && !pts.length ? direct : ours], async () => null) > 0);
   const l = new URL(Nav.googleLink(null, [52, 10.02], p.points));
   assert.equal(new URL(Nav.appleLink(null, [52, 10.02], [[1, 2], [3, 4]])).searchParams.getAll('waypoint').join('|'), '1.000000,2.000000|3.000000,4.000000');
   assert.equal(l.searchParams.get('destination'), '52.000000,10.020000'); assert.equal(l.searchParams.has('origin'), false);

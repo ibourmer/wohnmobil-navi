@@ -137,7 +137,7 @@
     if (i < 0) return route;
     return {
       shape: [pointAt(route, along), ...route.shape.slice(i)], cum: [0, ...route.cum.slice(i).map(c => c - along)],
-      length: route.length - along, steps: route.steps.filter(s => s.at > along).map(s => ({ ...s, at: s.at - along })),
+      length: route.length - along, time: route.time * (1 - along / route.length), steps: route.steps.filter(s => s.at > along).map(s => ({ ...s, at: s.at - along })),
     };
   }
 
@@ -186,29 +186,73 @@
     return g;
   }
 
-  // Setzt Zwischenpunkte nur dort, wo eine normale Pkw-Route von unserer abweicht.
-  // carRoute(punkte) liefert die Pkw-Route über diese Punkte.
-  // womoRoute(punkte), falls angegeben: dasselbe mit Fahrzeugmaßen, null wenn unmöglich. Kann das Womo
-  // die übliche Pkw-Strecke unverändert fahren, gibt es keine Beschränkung und keine Punkte.
-  async function planPins(route, carRoute, womoRoute) {
+  // Setzt möglichst wenige Zwischenpunkte.
+  // carRoutes(punkte, gesperrt): Pkw-Routen über diese Punkte (beste zuerst, [] wenn unmöglich); `gesperrt` ist eine zu meidende Stelle.
+  // womoRoute(punkte): Route mit Fahrzeugmaßen, null wenn unmöglich. Fehlt sie (Pkw), entfällt die Prüfung auf Beschränkungen.
+  // hold: Die Route wurde bewusst gewählt und soll genau gehalten werden.
+  async function planPins(route, carRoutes, womoRoute, hold) {
     const pins = [], points = () => pins.map(p => pointAt(route, p));
-    let car = await carRoute([]), devs = deviations(route, car);
-    if (devs.length && womoRoute) {
-      const check = deviations(car, route).sort((a, b) => b[1] - b[0] - a[1] + a[0]).slice(0, MAX_PINS).map(d => pickPin(car, d)).sort((a, b) => a - b);
-      const womo = await womoRoute(check.map(p => pointAt(car, p)));
-      if (womo && !deviations(car, womo).length) return { points: [], open: 0 };
-    }
-    for (let round = 0; round < 5 && devs.length && pins.length < MAX_PINS; round++) {
-      const before = pins.length;
-      for (const [from, to] of devs.sort((a, b) => b[1] - b[0] - a[1] + a[0])) {
-        const g = largestGap(from, to, pins);
-        if (pins.length < MAX_PINS && g[1] - g[0] >= 100) { pins.push(pickPin(route, g)); pins.sort((a, b) => a - b); }
+    const byLength = (a, b) => b[1] - b[0] - a[1] + a[0], sum = r => r.reduce((s, [a, b]) => s + b - a, 0);
+    const add = p => { if (pins.length < MAX_PINS) { pins.push(p); pins.sort((a, b) => a - b); return true; } return false; };
+    // Kann das Womo diese Pkw-Route nicht genauso fahren?
+    const restricted = async car => {
+      let devs = deviations(car, route), check = [];
+      // Zweiter Versuch mit mehr Punkten: Das Womo bevorzugt manchmal nur andere Straßen, ohne dass etwas gesperrt ist
+      for (let i = 0; i < 2 && devs.length; i++) {
+        const more = devs.sort(byLength).slice(0, MAX_PINS - check.length).map(d => pickPin(car, largestGap(d[0], d[1], check)));
+        if (!more.length) break;
+        check = [...check, ...more].sort((a, b) => a - b);
+        const womo = await womoRoute(check.map(p => pointAt(car, p)));
+        if (!womo) return true;
+        devs = deviations(car, womo);
       }
-      if (pins.length === before) break;
-      car = await carRoute(points()); devs = deviations(route, car);
+      return devs.length > 0;
+    };
+    const follow = async car => {
+      let devs = deviations(route, car);
+      for (let round = 0; round < 5 && devs.length && pins.length < MAX_PINS; round++) {
+        let added = false;
+        for (const [from, to] of devs.sort(byLength)) {
+          const g = largestGap(from, to, pins);
+          if (g[1] - g[0] >= 100) added = add(pickPin(route, g)) || added;
+        }
+        if (!added) break;
+        devs = deviations(route, (await carRoutes(points()))[0]);
+      }
+    };
+
+    const base = await carRoutes([]);
+    if (hold || (womoRoute && await restricted(base[0]))) await follow(base[0]);
+
+    let risk = 0;
+    if (womoRoute) {
+      // Karten-Apps wählen wegen Verkehr oder eigener Daten auch andere Strecken. Deshalb unsere Route stückweise sperren
+      // und die Ausweichstrecken prüfen: Ist eine für das Womo verboten, kommt dort ein Punkt hin.
+      const count = Math.min(10, Math.max(3, Math.ceil(route.length / 30000))), limit = route.time + Math.max(900, route.time * .1);
+      let probes = Array.from({ length: count }, (_, i) => route.length * (i + .5) / count), extra = pins.length ? [] : base.slice(1);
+      const seen = new Set();
+      for (let round = 0; round < 3 && probes.length; round++) {
+        const found = [...extra, ...(await Promise.all(probes.map(d => carRoutes(points(), pointAt(route, d))))).map(r => r[0])];
+        extra = [];
+        const detours = found.filter(c => {
+          if (!c || c.time > limit) return false;
+          const key = deviations(route, c).map(r => r.map(x => Math.round(x / 500))).join();
+          return key && !seen.has(key) && seen.add(key);
+        });
+        const flags = await Promise.all(detours.map(restricted));
+        const bad = detours.filter((_, i) => flags[i]), next = [];
+        for (const run of bad.flatMap(c => deviations(route, c)).sort((a, b) => a[1] - a[0] - b[1] + b[0])) {
+          if (next.some(n => n.pin > run[0] && n.pin < run[1])) continue; // ein neuer Punkt deckt dieses Stück schon ab
+          const g = largestGap(run[0], run[1], pins), pin = pickPin(route, g);
+          if (g[1] - g[0] < 100) continue;
+          if (add(pin)) next.push({ pin, g }); else risk += run[1] - run[0];
+        }
+        // Rund um neue Punkte noch einmal prüfen
+        probes = next.filter(({ g }) => g[1] - g[0] > 5000).flatMap(({ pin, g }) => [(g[0] + pin) / 2, (pin + g[1]) / 2]);
+      }
     }
-    const sum = r => r.reduce((s, [a, b]) => s + b - a, 0);
-    return { points: points(), open: Math.max(sum(devs), sum(deviations(car, route))) };
+    const car = (await carRoutes(points()))[0], off = Math.max(sum(deviations(route, car)), sum(deviations(car, route)));
+    return { points: points(), open: off && (hold || (womoRoute && await restricted(car))) ? Math.max(off, risk) : risk };
   }
 
   // from = null: Start am aktuellen Standort
