@@ -60,3 +60,8 @@ test('Reststrecke ab aktueller Position', () => {
   assert.ok(Math.abs(r.length - 1500) < 1 && Math.abs(r.cum.at(-1) - 1500) < 1);
   assert.deepEqual(r.steps.map(s => s.at), [500, 1500]); assert.ok(Math.abs(r.shape[0][1] - 10.0073) < .0001);
 });
+test('Lkw-Verbote abschalten lässt die Maße unverändert', () => {
+  const t = v => Nav.routeRequest([52, 10], [53, 11], v).costing_options.truck;
+  assert.equal('hgv_no_access_penalty' in t(V), false);
+  assert.deepEqual(t({ ...V, ignoreBans: true }), { ...t(V), hgv_no_access_penalty: 0 });
+});

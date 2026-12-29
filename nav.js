@@ -24,6 +24,7 @@
       axle_count: 2,
       axle_load: v.weight, // Achslast unbekannt; mehr als das Gesamtgewicht kann sie nie sein
       top_speed: 100,      // Autobahn-Limit in Deutschland für Wohnmobile über 3,5 t
+      ...(v.ignoreBans && { hgv_no_access_penalty: 0 }), // Lkw-Verbote erlauben, Maße und Gewicht gelten weiter
     };
   }
 
